@@ -1,0 +1,101 @@
+# userscripts
+
+Personal userscripts for Tampermonkey. AI agents write and maintain all code in this repository.
+
+## Layout
+
+- Each script is one self-contained file at `<site>/<site>-<feature>.user.js`: `youtube/youtube-screenshot.user.js`, `chatgpt/chatgpt-message-queue.user.js`.
+- `<site>` is a lowercase slug of the site name, written out in full (`youtube`, not `yt`). `<feature>` is kebab-case and names what the script does, not its UI element (`screenshot`, not `screenshot-btn`). The file name is also the script's **slug**: it is the commit scope and appears in the README and the update URLs.
+- A new site gets its own folder named after its slug.
+- Scripts are plain browser JavaScript with no dependencies and no build step. The file in the repo is what users install.
+- `README.md` is the single index: one table per site, one row per script.
+
+## Language
+
+- English for code, comments, metadata, docs, commit messages and branch names.
+- UI text shown to the user lives in one `STRINGS` table per script with `en` and `tr` entries. The page language picks the table, and English is the fallback:
+
+  ```js
+  // UI text. The page language (<html lang>) picks the table; English is the fallback.
+  const STRINGS = { en: { /* ... */ }, tr: { /* ... */ } };
+  const pageLanguage = (document.documentElement.lang || navigator.language || '').toLowerCase();
+  const t = STRINGS[pageLanguage.startsWith('tr') ? 'tr' : 'en'];
+  ```
+
+  A script running at `document-start` reads the language lazily, because `<html lang>` may not be set yet (see `youtube-subtitle-download`).
+- A script that shows no text of its own (for example one that reuses the site's own labels) needs no `STRINGS` table.
+- **Match data** is text the script compares against the site, such as a YouTube label or an API response. It stays exactly as the site writes it, in any language, with a `// Match data, not UI text: ...` comment.
+
+## Header
+
+Every script starts with this block, in this order:
+
+```js
+// ==UserScript==
+// @name         <Site> — <Feature In Title Case>
+// @namespace    https://github.com/gokhancvs/userscripts
+// @version      1.0.0
+// @description  <One English sentence: what the user gets.>
+// @author       gokhancvs
+// @license      MIT
+// @match        <URL pattern>
+// @run-at       <document-start | document-idle>
+// @grant        none
+// @noframes
+// @updateURL    https://raw.githubusercontent.com/gokhancvs/userscripts/main/<site>/<slug>.user.js
+// @downloadURL  https://raw.githubusercontent.com/gokhancvs/userscripts/main/<site>/<slug>.user.js
+// ==/UserScript==
+```
+
+- Keys a script needs beyond this block, such as `@sandbox`, `@icon` or `@require`, go after `@grant`.
+- Tampermonkey identifies an installed script by `@name` + `@namespace`. Renaming either one installs a second copy instead of updating the first, so keep both stable once published.
+- `@version` follows SemVer per script: patch for fixes, minor for new behaviour, major for breaking changes. Tampermonkey only pulls an update when `@version` increases. Git tags are not used.
+
+## Changing or adding a script
+
+1. Edit the script. Build DOM with `createElement`, `textContent` and `setAttribute`, and keep observers, listeners and timers narrow and event-driven. New scripts guard against double installation with a `window` flag and expose a teardown that removes everything they added (see `youtube-screenshot`).
+2. Bump `@version`.
+3. Update the script's `README.md` row whenever its name, description or install URL changes, or when the script is new.
+4. Run `node --check <file>` on every changed script.
+5. Test it live in the browser (see [Live testing](#live-testing)) for any change in behaviour.
+6. Commit with Conventional Commits, with the slug as scope: `fix(youtube-screenshot): keep the tooltip inside the player`. Name branches with Conventional Branch: `feat/youtube-screenshot-shortcut`.
+
+The work is done when every changed script passes `node --check`, its version is bumped, the README matches the headers, and the live test passed or you have told the user which parts could not be tested.
+
+## Site notes
+
+### YouTube
+
+- YouTube enforces Trusted Types, so `innerHTML` and `eval` throw.
+- YouTube is a single-page app. Re-run placement on `yt-navigate-finish` and `yt-player-updated`, and observe the smallest container that is rebuilt (for example `.ytp-right-controls`), not `document`.
+- Player control bar:
+  - Native buttons get their tooltip from per-button listeners, so an added `ytp-button` gets none. Draw one with the player's own classes (`ytp-tooltip ytp-bottom` > `ytp-tooltip-text-wrapper` > `ytp-tooltip-bottom-text` > `ytp-tooltip-text`), and leave off `aria-hidden="true"`, which YouTube's CSS fades out.
+  - Popups reuse `ytp-popup` > `ytp-popup-content` > `ytp-panel` > `ytp-panel-menu` > `ytp-menuitem`, appended to `#movie_player`. Give them `data-layer="6"` plus the z-index of `.ytp-settings-menu`, otherwise the video covers them. `.ytp-panel` is absolutely positioned, so set the popup's width and height from the menu's size. For `role="menuitemradio"` items with `aria-checked="true"`, YouTube draws the check mark itself.
+  - In a narrow player YouTube folds the right controls behind an expand button, and an added button folds with them. The miniplayer shows no control bar at all.
+- Toasts go to `document.fullscreenElement || document.body`. A fixed element under `body` is hidden while another element is fullscreen.
+
+## Live testing
+
+- Use a browser where Tampermonkey is installed. Tell the user which videos or pages you open, since they enter the account's watch history, and close the tabs you opened when you finish.
+- Wait for `document.readyState === 'complete'` and for the element you need before injecting, because navigation tools return early.
+- Inject a test build through a Trusted Types policy:
+
+  ```js
+  window.__ttp ||= trustedTypes.createPolicy('harness' + Date.now(), { createScript: s => s });
+  (0, eval)(__ttp.createScript(code));
+  ```
+
+  To reuse a large build across reloads, store it once with `localStorage.setItem(key, String(function () { /* script */ }))`, and eval it from there after each reload. Delete those keys when you finish, because this is the user's real profile.
+- Fetching code from `http://127.0.0.1` or `localhost` hangs the tab (Local Network Access), so pass code inline.
+- An injected build and the installed copy both run. Ask the user to disable the installed copy while you test, call the script's teardown before re-injecting, and confirm that exactly one instance of each added element exists.
+- Clipboard writes need a real user gesture, so click the button with the automation's click action. Verify the system clipboard on macOS:
+
+  ```sh
+  osascript -e 'clipboard info'
+  ```
+
+  To check the image size, write `«class PNGf»` to a file and read it with `sips -g pixelWidth -g pixelHeight`.
+- Ask the user before any test download, then move the file to the Trash once it is verified.
+- Automation cannot enter fullscreen. Ask the user to press `f`, then inspect.
+- Simulate DRM or an unloaded video by overriding `mediaKeys` or `readyState` on the `<video>` instance with `Object.defineProperty`, and delete the overrides afterwards.
+- To hand a script to the user for installing, copy it as UTF-8: `LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pbcopy < file`. Without the locale, `pbcopy` garbles every non-ASCII character.
