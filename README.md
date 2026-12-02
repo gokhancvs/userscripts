@@ -12,10 +12,10 @@ Small userscripts that add missing one-click actions to sites I use every day. E
 
 | Script | What it does | Install |
 | --- | --- | --- |
-| YouTube — Not Interested | Sends "Not interested" and "I don't like the video" feedback in one click, without opening the menu. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-not-interested.user.js) |
-| YouTube — Playlist Remove | Shows YouTube's native remove-from-playlist action as a one-click button next to each video in your playlists. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-playlist-remove.user.js) |
-| YouTube — Screenshot | Captures the current video frame at its decoded resolution, to the clipboard or as a PNG download. Right-click the button to choose the mode. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-screenshot.user.js) |
-| YouTube — Subtitle Download | Downloads any available subtitle track of a video as an SRT file. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-subtitle-download.user.js) |
+| YouTube — Not Interested | Send YouTube's "Not interested" and "I don't like the video" feedback in one click, without opening the menu. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-not-interested.user.js) |
+| YouTube — Playlist Remove | Show YouTube's native remove-from-playlist action as a one-click button next to each video in your playlists. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-playlist-remove.user.js) |
+| YouTube — Screenshot | One-click capture of the current video frame at its decoded resolution, to the clipboard or as a PNG download. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-screenshot.user.js) |
+| YouTube — Subtitle Download | Choose any available subtitle track of a YouTube video and download it as SRT. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-subtitle-download.user.js) |
 
 ## ChatGPT
 
