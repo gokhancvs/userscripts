@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube — Playlist Remove
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Show YouTube's native remove-from-playlist action as a one-click button next to each video in your playlists.
 // @author       gokhancvs
 // @license      MIT
@@ -51,8 +51,10 @@
     return;
   }
 
+  if (window.__ytPlaylistRemoveInstalled) return;
+  window.__ytPlaylistRemoveInstalled = true;
+
   const marker = 'data-yt-playlist-remove';
-  if (document.getElementById('yt-playlist-remove-style')) return;
   const style = document.createElement('style');
   style.id = 'yt-playlist-remove-style';
   style.textContent = `
@@ -144,23 +146,109 @@
     for (const child of node.querySelectorAll(rowSelector)) queueRow(child);
   }
 
-  new MutationObserver(records => {
+  // --- Observation ------------------------------------------------------------
+
+  // Watch only the playlist's video lists, and only on /playlist. YouTube recycles
+  // rows, so a changed link or text inside a list also re-checks its row.
+  const listSelector = 'ytd-playlist-video-list-renderer';
+  const listOptions = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href'] };
+  const listObserver = new MutationObserver(records => {
     for (const record of records) {
       const target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
       const row = target?.closest(rowSelector);
       if (row) queueRow(row);
       for (const node of record.addedNodes) scan(node);
     }
-  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['href'] });
+  });
+  const observedLists = new Set();
+  let waiter = null;
+  let waitFrame = 0;
 
-  document.addEventListener('yt-navigate-start', () => {
+  function stopWaiting() {
+    waiter?.disconnect();
+    waiter = null;
+    cancelAnimationFrame(waitFrame);
+    waitFrame = 0;
+  }
+
+  function attach() {
+    const lists = location.pathname === '/playlist' ? [...document.querySelectorAll(listSelector)] : [];
+    const changed = lists.length !== observedLists.size || lists.some(list => !observedLists.has(list));
+    if (changed) {
+      listObserver.disconnect();
+      observedLists.clear();
+      for (const list of lists) {
+        listObserver.observe(list, listOptions);
+        observedLists.add(list);
+      }
+    }
+    if (lists.length || location.pathname !== '/playlist') {
+      stopWaiting();
+      return;
+    }
+    // Temporary wait for a /playlist page whose list does not exist yet. Checks
+    // are coalesced to one per frame and stop once the list is found.
+    if (waiter) return;
+    waiter = new MutationObserver(() => {
+      if (waitFrame) return;
+      waitFrame = requestAnimationFrame(() => {
+        waitFrame = 0;
+        if (!document.querySelector(listSelector)) return;
+        attach();
+        scan(document.body);
+      });
+    });
+    waiter.observe(document.body, { childList: true, subtree: true });
+  }
+
+  function onNavigateStart() {
     navigating = true;
+    // Rows read no playlist id while navigating, so this removes every button.
     scan(document.body);
-  });
-  document.addEventListener('yt-navigate-finish', () => {
+  }
+
+  function onNavigateFinish() {
     navigating = false;
+    attach();
     scan(document.body);
-  });
-  document.addEventListener('yt-page-data-updated', () => scan(document.body));
+  }
+
+  function onPageDataUpdated() {
+    attach();
+    scan(document.body);
+  }
+
+  document.addEventListener('yt-navigate-start', onNavigateStart);
+  document.addEventListener('yt-navigate-finish', onNavigateFinish);
+  document.addEventListener('yt-page-data-updated', onPageDataUpdated);
+
+  // --- Cleanup ----------------------------------------------------------------
+
+  function teardown() {
+    document.removeEventListener('yt-navigate-start', onNavigateStart);
+    document.removeEventListener('yt-navigate-finish', onNavigateFinish);
+    document.removeEventListener('yt-page-data-updated', onPageDataUpdated);
+    window.removeEventListener('pagehide', onPageHide);
+    listObserver.disconnect();
+    observedLists.clear();
+    stopWaiting();
+    cancelAnimationFrame(frame);
+    frame = 0;
+    dirtyRows.clear();
+    for (const element of document.querySelectorAll(`[${marker}]`)) element.remove();
+    style.remove();
+    delete window.__ytPlaylistRemoveInstalled;
+    delete window.__ytPlaylistRemoveTeardown;
+  }
+
+  // Keep everything alive when the page enters the back/forward cache.
+  function onPageHide(event) {
+    if (!event.persisted) teardown();
+  }
+
+  window.addEventListener('pagehide', onPageHide);
+  window.__ytPlaylistRemoveTeardown = teardown;
+
+  attach();
   scan(document.body);
 })();

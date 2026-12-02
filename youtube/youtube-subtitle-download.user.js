@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         YouTube — Subtitle Download
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Choose any available subtitle track of a YouTube video and download it as SRT.
 // @author       gokhancvs
 // @license      MIT
 // @match        https://www.youtube.com/*
 // @run-at       document-start
-// @icon         https://www.google.com/s2/favicons?domain=youtube.com
 // @grant        none
+// @icon         https://www.google.com/s2/favicons?domain=youtube.com
 // @noframes
 // @updateURL    https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-subtitle-download.user.js
 // @downloadURL  https://raw.githubusercontent.com/gokhancvs/userscripts/main/youtube/youtube-subtitle-download.user.js
@@ -16,6 +16,9 @@
 
 (() => {
   'use strict';
+
+  if (window.__ytSubtitleDownloadInstalled) return;
+  window.__ytSubtitleDownloadInstalled = true;
 
   const ID = 'yt-subtitle-download';
 
@@ -201,8 +204,12 @@
 
   // Observe only caption responses. Native player requests can contain session
   // parameters absent from captionTracks.baseUrl. Never change native requests.
-  window.fetch = function (...args) {
+  // After teardown a wrapper that another script has wrapped again cannot be
+  // unhooked, so `patched` turns every wrapper into a plain pass-through.
+  let patched = true;
+  const fetchWrapper = function (...args) {
     const promise = nativeFetch.apply(this, args);
+    if (!patched) return promise;
     const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || String(args[0]);
     if (captionRequest(url)) {
       promise.then(response => {
@@ -211,21 +218,24 @@
     }
     return promise;
   };
+  window.fetch = fetchWrapper;
   const originalOpen = XMLHttpRequest.prototype.open;
   const xhrUrls = new WeakMap();
-  XMLHttpRequest.prototype.open = function (...args) {
-    xhrUrls.set(this, String(args[1]));
+  const openWrapper = function (...args) {
+    if (patched) xhrUrls.set(this, String(args[1]));
     return originalOpen.apply(this, args);
   };
+  XMLHttpRequest.prototype.open = openWrapper;
   const originalSend = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function (...args) {
-    if (captionRequest(xhrUrls.get(this))) this.addEventListener('load', () => {
+  const sendWrapper = function (...args) {
+    if (patched && captionRequest(xhrUrls.get(this))) this.addEventListener('load', () => {
       if (this.status !== 200) return;
       if (this.responseType === 'json') remember(xhrUrls.get(this), JSON.stringify(this.response));
       else if (!this.responseType || this.responseType === 'text') remember(xhrUrls.get(this), this.responseText);
     }, { once: true });
     return originalSend.apply(this, args);
   };
+  XMLHttpRequest.prototype.send = sendWrapper;
 
   function currentData() {
     const id = videoId();
@@ -318,14 +328,18 @@
   }
 
   function notify(message, error = false) {
+    if (tornDown) return;
     let toast = document.getElementById(`${ID}-status`);
     if (!toast) {
       toast = document.createElement('div');
       toast.id = `${ID}-status`;
       toast.setAttribute('role', 'status');
-      toast.style.cssText = 'position:fixed;bottom:28px;left:24px;z-index:9999;max-width:min(460px,85vw);padding:14px 20px;border-radius:12px;background:var(--yt-spec-inverted-background,#212121);color:var(--yt-spec-text-primary-inverse,#fff);font:14px Roboto,Arial,sans-serif;box-shadow:0 4px 16px #0003;';
-      document.body.append(toast);
+      toast.setAttribute('aria-live', 'polite');
+      toast.style.cssText = 'position:fixed;bottom:28px;left:24px;z-index:9999;max-width:min(460px,85vw);padding:14px 20px;border-radius:12px;background:var(--yt-spec-inverted-background,#212121);color:var(--yt-spec-text-primary-inverse,#fff);font:14px Roboto,Arial,sans-serif;box-shadow:0 4px 16px #0003;pointer-events:none;';
     }
+    // A fixed element under <body> is invisible while another element is fullscreen.
+    const host = document.fullscreenElement || document.body;
+    if (toast.parentNode !== host) host.append(toast);
     toast.textContent = message;
     clearTimeout(notify.timer);
     notify.timer = setTimeout(() => toast.remove(), error ? 10000 : 4500);
@@ -374,12 +388,12 @@
   function render() {
     const data = currentData();
     let wrapper = document.getElementById(ID);
-    if (!data?.track) { wrapper?.remove(); return; }
+    if (!data?.track) { wrapper?.remove(); giveUpWhenLate(); return; }
     const row = document.querySelector('ytd-watch-metadata #top-level-buttons-computed, ytd-video-primary-info-renderer #top-level-buttons-computed');
-    if (!row) return;
+    if (!row) { giveUpWhenLate(); return; }
     // Match data, not UI text: YouTube's Share label in Turkish and English.
     const share = [...row.querySelectorAll('button')].find(button => /^(payla\u015f|share)$/i.test(button.getAttribute('aria-label') || button.textContent.trim()));
-    if (!share) return;
+    if (!share) { giveUpWhenLate(); return; }
     let anchor = share;
     while (anchor.parentElement && anchor.parentElement !== row) anchor = anchor.parentElement;
     if (!wrapper) {
@@ -447,6 +461,7 @@
       wrapper.append(style, button, picker);
     }
     if (anchor.nextElementSibling !== wrapper) anchor.after(wrapper);
+    watchRow(row);
     const button = wrapper.querySelector('button');
     const busy = activeJob?.id === data.id;
     const select = wrapper.querySelector('select');
@@ -481,23 +496,114 @@
     button.title = presentation.title;
   }
 
+  let renderTimer = 0;
+  let tornDown = false;
   function schedule() {
-    if (queued) return;
+    if (queued || tornDown) return;
     queued = true;
-    setTimeout(() => { queued = false; render(); }, 120);
+    renderTimer = setTimeout(() => { queued = false; render(); }, 120);
   }
 
-  document.addEventListener('yt-navigate-start', () => {
+  // --- Placement and re-insertion --------------------------------------------
+
+  // Once the button is placed, watch only the button row and its parent, so a
+  // rebuilt or re-ordered row is noticed. render() is a no-op when nothing moved.
+  const rowObserver = new MutationObserver(schedule);
+  let observedRow = null;
+
+  function watchRow(row) {
+    stopWaiting();
+    if (observedRow === row) return;
+    rowObserver.disconnect();
+    rowObserver.observe(row, { childList: true });
+    if (row.parentNode) rowObserver.observe(row.parentNode, { childList: true });
+    observedRow = row;
+  }
+
+  // Temporary wait on /watch, until the button row, the Share button and the
+  // player's caption data all exist. Player data can arrive without a DOM
+  // mutation, so a slow retry runs beside the observer. Both stop once the
+  // button is placed, or after WAIT_MS of visible time for videos without
+  // captions. A hidden tab keeps waiting until it is shown.
+  const WAIT_MS = 20000;
+  let waiter = null;
+  let retryTimer = 0;
+  let deadline = 0;
+
+  function stopWaiting() {
+    waiter?.disconnect();
+    waiter = null;
+    clearInterval(retryTimer);
+    retryTimer = 0;
+  }
+
+  function giveUpWhenLate() {
+    if (waiter && !document.hidden && Date.now() > deadline) stopWaiting();
+  }
+
+  function startWaiting() {
+    if (location.pathname !== '/watch') { stopWaiting(); return; }
+    deadline = Date.now() + WAIT_MS;
+    schedule();
+    if (waiter) return;
+    waiter = new MutationObserver(schedule);
+    waiter.observe(document, { childList: true, subtree: true });
+    retryTimer = setInterval(schedule, 1000);
+  }
+
+  function onNavigateStart() {
     activeJob?.controller.abort();
     selection = null;
     document.getElementById(ID)?.remove();
     cache.clear();
-  });
-  document.addEventListener('yt-navigate-finish', schedule);
-  document.addEventListener('yt-player-updated', schedule);
-  document.addEventListener('DOMContentLoaded', schedule);
-  new MutationObserver(schedule).observe(document, { childList: true, subtree: true });
-  // Player data can arrive without a DOM mutation; no network polling is used.
-  setInterval(schedule, 2000);
-  schedule();
+  }
+
+  function onVisibilityChange() {
+    if (!document.hidden && !document.getElementById(ID)?.isConnected) startWaiting();
+  }
+
+  document.addEventListener('yt-navigate-start', onNavigateStart);
+  document.addEventListener('yt-navigate-finish', startWaiting);
+  document.addEventListener('yt-page-data-updated', startWaiting);
+  document.addEventListener('yt-player-updated', startWaiting);
+  document.addEventListener('DOMContentLoaded', startWaiting);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  // --- Cleanup ----------------------------------------------------------------
+
+  function teardown() {
+    tornDown = true;
+    document.removeEventListener('yt-navigate-start', onNavigateStart);
+    document.removeEventListener('yt-navigate-finish', startWaiting);
+    document.removeEventListener('yt-page-data-updated', startWaiting);
+    document.removeEventListener('yt-player-updated', startWaiting);
+    document.removeEventListener('DOMContentLoaded', startWaiting);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('pagehide', onPageHide);
+    activeJob?.controller.abort();
+    stopWaiting();
+    rowObserver.disconnect();
+    observedRow = null;
+    clearTimeout(renderTimer);
+    clearTimeout(notify.timer);
+    document.getElementById(ID)?.remove();
+    document.getElementById(`${ID}-status`)?.remove();
+    cache.clear();
+    patched = false;
+    if (window.fetch === fetchWrapper) window.fetch = nativeFetch;
+    if (XMLHttpRequest.prototype.open === openWrapper) XMLHttpRequest.prototype.open = originalOpen;
+    if (XMLHttpRequest.prototype.send === sendWrapper) XMLHttpRequest.prototype.send = originalSend;
+    delete window.__ytSubtitleDownloadInstalled;
+    delete window.__ytSubtitleDownloadTeardown;
+  }
+
+  // Keep everything alive when the page enters the back/forward cache.
+  function onPageHide(event) {
+    if (!event.persisted) teardown();
+  }
+
+  window.addEventListener('pagehide', onPageHide);
+  window.__ytSubtitleDownloadTeardown = teardown;
+
+  startWaiting();
 })();

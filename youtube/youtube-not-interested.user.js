@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YouTube — Not Interested
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Send YouTube's "Not interested" and "I don't like the video" feedback in one click, without opening the menu.
 // @author       gokhancvs
 // @license      MIT
@@ -623,8 +623,11 @@
       let notice = document.getElementById('ytni-notice');
       if (!notice) {
         notice = document.createElement('div'); notice.id = 'ytni-notice'; notice.dataset.ytniOwned = 'notice';
-        notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite'); document.body.append(notice);
+        notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
       }
+      // A fixed element under <body> is invisible while another element is fullscreen.
+      const host = document.fullscreenElement || document.body;
+      if (notice.parentNode !== host) host.append(notice);
       notice.textContent = message;
       if (noticeTimer !== null) clock.clearTimeout(noticeTimer);
       noticeTimer = clock.setTimeout(() => { notice.remove(); noticeTimer = null; }, 6500);
