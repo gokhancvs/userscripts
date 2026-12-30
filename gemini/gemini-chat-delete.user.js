@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini — Chat Delete
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Delete a Gemini chat from the sidebar in one click, without the menu or the confirmation dialog.
 // @author       gokhancvs
 // @license      MIT
@@ -41,16 +41,14 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    .${BUTTON_CLASS} {
-      display: none; align-items: center; justify-content: center;
-      position: absolute; inset-inline-end: 32px; top: calc(50% - 12px);
-      width: 24px; height: 24px; margin: 0; padding: 0;
-      border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
+    /* The look comes from Gemini's own classes; this only places the button and makes it red. The
+       copied classes can include the one that keeps the three dots transparent at rest. */
+    ${ROW} > .${BUTTON_CLASS} {
+      display: none !important; position: absolute !important;
+      inset-inline-end: 32px; top: calc(50% - 12px);
+      opacity: 1 !important; color: var(--lumi-sys-color--error) !important;
     }
-    ${ROW}:hover .${BUTTON_CLASS}, ${ROW}:focus-within .${BUTTON_CLASS} { display: flex; }
-    .${BUTTON_CLASS}:hover, .${BUTTON_CLASS}:focus-visible {
-      background: color-mix(in srgb, #d93025 22%, transparent); color: #f2695c;
-    }
+    ${ROW}:hover > .${BUTTON_CLASS}, ${ROW}:focus-within > .${BUTTON_CLASS} { display: flex !important; }
     /* Room for two buttons, so a long title does not run under them. */
     ${ROW}:hover:has(.${BUTTON_CLASS}) > a, ${ROW}:focus-within:has(.${BUTTON_CLASS}) > a {
       padding-inline-end: 60px !important;
@@ -58,20 +56,6 @@
     /* Gemini's own menu and dialog do the deleting; they stay out of sight meanwhile. */
     html[${BUSY_ATTRIBUTE}] [data-base-ui-portal] { opacity: 0 !important; }
   `;
-
-  function createIcon() {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 -960 960 960');
-    svg.setAttribute('width', '18');
-    svg.setAttribute('height', '18');
-    svg.setAttribute('fill', 'currentColor');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', 'M280-120q-33 0-56.5-23.500T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.500 56.500T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z');
-    svg.append(path);
-    return svg;
-  }
 
   const conversationId = (row) => row.querySelector(ROW_LINK)?.dataset.conversationId;
 
@@ -140,13 +124,15 @@
     if (row) deleteChat(row);
   }
 
-  function createButton() {
+  // Built from the three dots button, so size, icon font, hover and focus styles are Gemini's own.
+  function createButton(menuButton) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = BUTTON_CLASS;
-    button.title = t.deleteChat;
+    button.className = `${menuButton.className} ${BUTTON_CLASS}`;
     button.setAttribute('aria-label', t.deleteChat);
-    button.append(createIcon());
+    const icon = menuButton.querySelector('[aria-hidden="true"]').cloneNode();
+    icon.textContent = 'delete'; // Icon name in Gemini's icon font, not UI text.
+    button.append(icon);
     button.addEventListener('click', onClick);
     return button;
   }
@@ -157,8 +143,9 @@
     const row = event.target instanceof Element && event.target.closest(ROW);
     if (!row || row.querySelector(`.${BUTTON_CLASS}`)) return;
     // Gemini's own actions box fits one button and clips the rest, so this one sits on the row itself.
-    const actions = [...row.children].find((child) => child.querySelector(MENU_BUTTON));
-    actions?.before(createButton());
+    const menuButton = row.querySelector(MENU_BUTTON);
+    const actions = [...row.children].find((child) => child.contains(menuButton));
+    if (menuButton && actions) actions.before(createButton(menuButton));
   }
 
   function destroy() {
