@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini — Best Model Default
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Start every new Gemini chat with the best model you have access to, at its highest thinking level.
 // @author       gokhancvs
 // @license      MIT
@@ -120,8 +120,11 @@
     queueApply();
   }
 
-  function onNavigate() {
-    if (location.pathname === path) return;
+  // Leaving a temporary chat for a new one pushes /app again, so the path alone does not reveal it.
+  // Replaced entries on the same path are the same chat, and its model is left alone.
+  function onNavigate(event) {
+    const isSameChat = location.pathname === path && event.navigationType !== 'push';
+    if (isSameChat) return;
     path = location.pathname;
     start();
   }
