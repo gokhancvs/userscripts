@@ -23,6 +23,12 @@ Small userscripts that add missing one-click actions to sites I use every day. E
 | --- | --- | --- |
 | ChatGPT — Message Queue | Lines up messages while a reply is being written and sends them one by one. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/chatgpt/chatgpt-message-queue.user.js) |
 
+## Gemini
+
+| Script | What it does | Install |
+| --- | --- | --- |
+| Gemini — Best Model Default | Start every new Gemini chat with the best model you have access to, at its highest thinking level. | [Install](https://raw.githubusercontent.com/gokhancvs/userscripts/main/gemini/gemini-best-model-default.user.js) |
+
 ## Moving from earlier copies
 
 These scripts used other names and namespaces before this repository existed. Tampermonkey treats the new versions as separate scripts, so after installing them, delete the old ones from the Tampermonkey dashboard:
