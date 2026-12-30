@@ -26,6 +26,15 @@ Personal userscripts for Tampermonkey. AI agents write and maintain all code in 
 - A script that shows no text of its own (for example one that reuses the site's own labels) needs no `STRINGS` table.
 - **Match data** is text the script compares against the site, such as a YouTube label or an API response. It stays exactly as the site writes it, in any language, with a `// Match data, not UI text: ...` comment.
 
+## Look
+
+A script's UI must match the site's own UI completely, so that it looks like a part of the site (see `youtube-subtitle-download`).
+
+- Copy the classes of the closest native element instead of restyling one, so size, hover, focus and theme changes come from the site.
+- Use the site's own icons and its CSS variables for colours. Do not draw icons or pick colours that the site already has.
+- Write CSS only for what the site has no style for, such as placement.
+- Compare the result with the native elements next to it in a screenshot, at rest and hovered.
+
 ## Header
 
 Every script starts with this block, in this order:
@@ -76,7 +85,8 @@ The work is done when every changed script passes `node --check`, its version is
 
 ### Gemini
 
-- Class names are generated. Select by `data-test-id` (`bard-mode-menu-button`, `bard-mode-option-<model id>`, `prompt-input`) and by role.
+- Class names are generated, so never hard-code them. To match the look, copy `className` from a native element at run time. Icons are names in Gemini's icon font (`delete`, `more_vert`), written as the text of a copied icon `span`. Colours are `--lumi-sys-color--*` variables (`error` for destructive actions, `on-surface-variant` for secondary text).
+- Select by `data-test-id` (`bard-mode-menu-button`, `bard-mode-option-<model id>`, `prompt-input`) and by role.
 - Gemini saves the last thinking level to the account (`lastSelectedThinkingLevelOnWeb`) but restores it only when the experiment flag `45805877` (`enableStickyThinking`) is on. Flags arrive as a JSON string in `window.WIZ_global_data.TSDtV` and are read once at startup, so change them at `document-start`.
 - The nearest `selection` prop above the model button in the React tree holds `models` (weakest first, without models that need another plan), `activeModel.thinkingOptions` (lowest first, none for Auto, one in Task mode), `effectiveActiveThinkingLevel` and `selectModel(id, { thinkingLevel })`.
 - Each chat remembers its own model, and opening one also changes the model of the next new chat. Put the user's model back after testing.
