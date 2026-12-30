@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Gemini — Chat Delete
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.1
-// @description  Delete a Gemini chat from the sidebar in one click, without the menu or the confirmation dialog.
+// @version      1.1.0
+// @description  Delete a Gemini chat from the sidebar or the top bar in one click, without the menu or the confirmation dialog.
 // @author       gokhancvs
 // @license      MIT
 // @match        https://gemini.google.com/*
@@ -30,6 +30,7 @@
   const ROW = '[data-test-id="conversation"]';
   const ROW_LINK = 'a[data-conversation-id]';
   const MENU_BUTTON = '[data-test-id="actions-menu-button"]';
+  const TOP_MENU_BUTTON = '[data-test-id="conversation-actions-menu-icon-button"]';
   const MENU_DELETE = '[role="menu"] [data-test-id="delete-button"]';
   const CONFIRM_DELETE = '[role="dialog"] [data-test-id="confirm-button"]';
   const BUTTON_CLASS = 'gcd-delete';
@@ -38,15 +39,16 @@
 
   let busy = false;
   let destroyed = false;
+  let topButton = null;
 
   const style = document.createElement('style');
   style.textContent = `
     /* The look comes from Gemini's own classes; this only places the button and makes it red. The
        copied classes can include the one that keeps the three dots transparent at rest. */
+    .${BUTTON_CLASS} { opacity: 1 !important; color: var(--lumi-sys-color--error) !important; }
     ${ROW} > .${BUTTON_CLASS} {
       display: none !important; position: absolute !important;
       inset-inline-end: 32px; top: calc(50% - 12px);
-      opacity: 1 !important; color: var(--lumi-sys-color--error) !important;
     }
     ${ROW}:hover > .${BUTTON_CLASS}, ${ROW}:focus-within > .${BUTTON_CLASS} { display: flex !important; }
     /* Room for two buttons, so a long title does not run under them. */
@@ -86,9 +88,11 @@
   // Runs Gemini's own menu > Delete > confirm steps, so Gemini does everything it normally does
   // afterwards, such as leaving a deleted chat that is open. If a step does not appear, whatever is
   // open becomes visible again and can be finished by hand.
-  async function deleteChat(row) {
-    const id = conversationId(row);
-    const menuButton = row.querySelector(MENU_BUTTON);
+  // Both arguments are read again after the menu opens: readId tells which chat the button belongs to
+  // at that moment, and Gemini replaces the top bar's button the first time it is clicked.
+  async function deleteChat(findMenuButton, readId) {
+    const id = readId();
+    const menuButton = findMenuButton();
     // A dialog that is already open is not ours to confirm.
     if (busy || !id || !menuButton || document.querySelector(CONFIRM_DELETE)) return;
 
@@ -97,9 +101,8 @@
     try {
       if (menuButton.getAttribute('aria-expanded') !== 'true') menuButton.click();
       const deleteItem = await waitFor(() => document.querySelector(MENU_DELETE));
-      // The list can re-render while the menu opens; go on only if it is still this chat's menu.
-      const isThisChat = row.isConnected && conversationId(row) === id
-        && menuButton.getAttribute('aria-expanded') === 'true';
+      // The page can re-render while the menu opens; go on only if it is still this chat's menu.
+      const isThisChat = readId() === id && findMenuButton()?.getAttribute('aria-expanded') === 'true';
       if (!deleteItem || !isThisChat || destroyed) return;
 
       deleteItem.click();
@@ -121,7 +124,8 @@
     // not delete that one too.
     if (event.detail > 1) return;
     const row = event.currentTarget.closest(ROW);
-    if (row) deleteChat(row);
+    if (row) deleteChat(() => (row.isConnected ? row.querySelector(MENU_BUTTON) : null), () => conversationId(row));
+    else deleteChat(() => document.querySelector(TOP_MENU_BUTTON), () => location.pathname);
   }
 
   // Built from the three dots button, so size, icon font, hover and focus styles are Gemini's own.
@@ -148,8 +152,34 @@
     if (menuButton && actions) actions.before(createButton(menuButton));
   }
 
+  // The top bar holds the open chat's three dots, sometimes after other buttons, so this button goes to
+  // the start of it. Gemini keeps the same bar on the new chat page, where there is nothing to delete, so
+  // the button stays only as long as the three dots do.
+  function syncTopButton() {
+    const menuButton = document.querySelector(TOP_MENU_BUTTON);
+    if (!menuButton) {
+      topButton?.remove();
+      topButton = null;
+      return;
+    }
+    let bar = menuButton.parentElement;
+    // Once its menu has been opened, the three dots sit in a wrapper without a box of its own.
+    while (getComputedStyle(bar).display === 'contents') bar = bar.parentElement;
+    topButton ??= createButton(menuButton);
+    if (topButton.parentElement !== bar) bar.prepend(topButton);
+  }
+
+  const hasTopMenu = (node) => node instanceof Element
+    && (node.matches(TOP_MENU_BUTTON) || node.querySelector(TOP_MENU_BUTTON));
+
+  const observer = new MutationObserver((mutations) => {
+    const isRelevant = mutations.some(({ addedNodes, removedNodes }) => [...addedNodes, ...removedNodes].some(hasTopMenu));
+    if (isRelevant) syncTopButton();
+  });
+
   function destroy() {
     destroyed = true;
+    observer.disconnect();
     document.removeEventListener('pointerover', onRowEnter);
     document.removeEventListener('focusin', onRowEnter);
     document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((button) => button.remove());
@@ -162,4 +192,6 @@
   document.head.append(style);
   document.addEventListener('pointerover', onRowEnter, { passive: true });
   document.addEventListener('focusin', onRowEnter);
+  observer.observe(document.body, { childList: true, subtree: true });
+  syncTopButton();
 })();
