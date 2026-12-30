@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini — Response Model
 // @namespace    https://github.com/gokhancvs/userscripts
-// @version      1.0.0
+// @version      1.0.1
 // @description  Show under every Gemini answer which model actually wrote it.
 // @author       gokhancvs
 // @license      MIT
@@ -18,14 +18,6 @@
 
   const INSTANCE_KEY = '__geminiResponseModel';
   if (window[INSTANCE_KEY]) return;
-
-  // UI text. The page language (<html lang>) picks the table; English is the fallback.
-  const STRINGS = {
-    en: { answeredBy: 'Model that wrote this answer' },
-    tr: { answeredBy: 'Bu cevabı yazan model' },
-  };
-  const pageLanguage = (document.documentElement.lang || navigator.language || '').toLowerCase();
-  const t = STRINGS[pageLanguage.startsWith('tr') ? 'tr' : 'en'];
 
   const RESPONSE = '[data-test-id="model-response"]';
   const STATUS_ATTRIBUTE = 'data-turn-status';
@@ -44,7 +36,8 @@
   style.textContent = `
     .${LABEL_CLASS} {
       align-self: center; margin-inline: 8px auto; white-space: nowrap;
-      font-size: 12px; line-height: 16px; color: inherit; opacity: 0.65;
+      /* Same as the note under Gemini's prompt box. */
+      font-size: 13px; line-height: 21px; color: var(--lumi-sys-color--on-surface-variant);
     }
   `;
 
@@ -79,7 +72,6 @@
     if (!label) {
       label = document.createElement('span');
       label.className = LABEL_CLASS;
-      label.title = t.answeredBy;
       // Next to the action buttons; the arrows between regenerated answers stay at the far end.
       toolbar.firstElementChild.after(label);
     }
