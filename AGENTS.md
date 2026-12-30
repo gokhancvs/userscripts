@@ -74,6 +74,15 @@ The work is done when every changed script passes `node --check`, its version is
   - In a narrow player YouTube folds the right controls behind an expand button, and an added button folds with them. The miniplayer shows no control bar at all.
 - Toasts go to `document.fullscreenElement || document.body`. A fixed element under `body` is hidden while another element is fullscreen.
 
+### Gemini
+
+- Class names are generated. Select by `data-test-id` (`bard-mode-menu-button`, `bard-mode-option-<model id>`, `prompt-input`) and by role.
+- Gemini saves the last thinking level to the account (`lastSelectedThinkingLevelOnWeb`) but restores it only when the experiment flag `45805877` (`enableStickyThinking`) is on. Flags arrive as a JSON string in `window.WIZ_global_data.TSDtV` and are read once at startup, so change them at `document-start`.
+- The nearest `selection` prop above the model button in the React tree holds `models` (weakest first, without models that need another plan), `activeModel.thinkingOptions` (lowest first, none for Auto, one in Task mode), `effectiveActiveThinkingLevel` and `selectModel(id, { thinkingLevel })`.
+- Each chat remembers its own model, and opening one also changes the model of the next new chat. Put the user's model back after testing.
+- Gemini refuses to load in an iframe. To test a `document-start` build, open `/app` with `window.open` from a real click in another Gemini tab, and run the build against the new window while it is still loading.
+- Switching chats sometimes rebuilds the composer and sometimes keeps it, so also listen to `navigation`'s `currententrychange`.
+
 ## Live testing
 
 - Use a browser where Tampermonkey is installed. Tell the user which videos or pages you open, since they enter the account's watch history, and close the tabs you opened when you finish.
